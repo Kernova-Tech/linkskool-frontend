@@ -6,6 +6,7 @@ import AppFooter from '@/components/AppFooter.vue'
 import AppHeader from '@/components/AppHeader.vue'
 import type { Course, PaymentPayload, Program, ReservePayload, TrialType } from '@/api/models'
 import { enrollmentService, programService } from '@/api/services'
+import { ApiError } from '@/api/client'
 import { resolveAssetUrl } from '@/api/util/assetUrl'
 import { usePageMeta } from '@/composables/usePageMeta'
 import {
@@ -198,6 +199,9 @@ const selectedPaidCount = computed(() =>
 )
 
 const selectedFreeCount = computed(() => selectedCourses.value.length - selectedPaidCount.value)
+
+// Only free courses picked: nothing to pay, so the learner enrolls instead.
+const isAllFree = computed(() => selectedCourses.value.length > 0 && selectedPaidCount.value === 0)
 const hasPendingPayment = computed(() => Boolean(pendingPayment.value?.reference && pendingPayment.value?.paymentUrl))
 
 const nairaFormatter = new Intl.NumberFormat('en-NG', {
@@ -519,6 +523,21 @@ const submitEnrollment = async () => {
         ? paymentResponse.message.trim()
         : ''
 
+      if (paymentStatus === 'enrolled') {
+        clearPendingPaymentState()
+        showBillingModal.value = false
+        successMessage.value = paymentMessage || 'You are enrolled.'
+        await router.push({
+          name: 'reservation-completion',
+          query: {
+            completion: 'enrollment',
+            program: program.value?.slug ?? '',
+            whatsapp: effectiveWhatsappGroupLink.value,
+          },
+        })
+        return
+      }
+
       if (paymentStatus === 'blocked') {
         clearPendingPaymentState()
         isRedirectingToCheckout.value = false
@@ -571,9 +590,13 @@ const submitEnrollment = async () => {
   } catch (error) {
     console.error('Failed to submit enrollment request:', error)
     isRedirectingToCheckout.value = false
-    submitError.value = enrollmentAction.value === 'reserve'
+    // The server says why (a closed cohort, a course already taken): show that.
+    const serverMessage = error instanceof ApiError && error.status < 500 ? error.message.trim() : ''
+    submitError.value = serverMessage || (enrollmentAction.value === 'reserve'
       ? 'Reservation could not be completed right now. Please try again.'
-      : 'Payment could not be completed right now. Please try again.'
+      : isAllFree.value
+        ? 'Enrollment could not be completed right now. Please try again.'
+        : 'Payment could not be completed right now. Please try again.')
   } finally {
     isSubmitting.value = false
   }
@@ -906,11 +929,11 @@ onBeforeUnmount(() => {
                 :disabled="isSubmitting || isCheckingPendingPayment || hasPendingPayment"
                 @click="openEnrollmentModal('pay')">
                 <i v-if="isSubmitting" class="fa-solid fa-spinner fa-spin"></i>
-                <i v-else class="fa-solid fa-lock"></i>
-                <span>{{ isSubmitting && enrollmentAction === 'pay' ? 'Processing...' : 'Pay Now' }}</span>
+                <i v-else :class="isAllFree ? 'fa-solid fa-circle-check' : 'fa-solid fa-lock'"></i>
+                <span>{{ isSubmitting && enrollmentAction === 'pay' ? 'Processing...' : isAllFree ? 'Enroll for free' : 'Pay Now' }}</span>
               </button>
 
-              <button type="button"
+              <button v-if="!isAllFree" type="button"
                 class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3.5 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                 :disabled="isSubmitting || isCheckingPendingPayment || hasPendingPayment"
                 @click="openEnrollmentModal('reserve')">
@@ -920,7 +943,9 @@ onBeforeUnmount(() => {
               </button>
 
               <p class="text-xs text-slate-500 text-center">
-                Secure checkout for paid enrollment, or reserve your spot now and complete payment later.
+                {{ isAllFree
+                  ? 'These courses are free. Enter your details and you are in.'
+                  : 'Secure checkout for paid enrollment, or reserve your spot now and complete payment later.' }}
               </p>
             </div>
           </aside>
@@ -934,12 +959,14 @@ onBeforeUnmount(() => {
         <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 class="text-2xl font-bold text-slate-900">
-              {{ enrollmentAction === 'reserve' ? 'Reserve Your Seat' : 'Billing Information' }}
+              {{ enrollmentAction === 'reserve' ? 'Reserve Your Seat' : isAllFree ? 'Your Details' : 'Billing Information' }}
             </h2>
             <p class="text-sm text-slate-600 mt-1">
               {{ enrollmentAction === 'reserve'
                 ? 'Enter your details to reserve the selected courses.'
-                : 'Enter your details to continue payment for selected courses.' }}
+                : isAllFree
+                  ? 'Enter your details to enroll in the selected courses.'
+                  : 'Enter your details to continue payment for selected courses.' }}
             </p>
           </div>
           <button type="button" class="w-10 h-10 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
@@ -992,7 +1019,7 @@ onBeforeUnmount(() => {
           <div class="mt-6 p-4 rounded-xl bg-brand-soft border border-brand-soft flex items-center justify-between">
             <span class="text-sm text-slate-700">
               {{ enrollmentAction === 'reserve' ? 'Selected course total' : 'Total to pay' }}</span>
-            <span class="text-xl font-bold text-brand">{{ formatPrice(total) }}</span>
+            <span class="text-xl font-bold text-brand">{{ isAllFree ? 'Free' : formatPrice(total) }}</span>
           </div>
 
           <div class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
@@ -1005,12 +1032,12 @@ onBeforeUnmount(() => {
               class="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 font-semibold text-white transition hover:bg-brand-ink disabled:cursor-not-allowed disabled:opacity-60"
               :disabled="isSubmitting" @click="submitEnrollment">
               <i v-if="isSubmitting" class="fa-solid fa-spinner fa-spin"></i>
-              <i v-else class="fa-solid fa-lock"></i>
+              <i v-else :class="isAllFree && enrollmentAction !== 'reserve' ? 'fa-solid fa-circle-check' : 'fa-solid fa-lock'"></i>
               <span>
                 {{
                   isSubmitting
                     ? enrollmentAction === 'reserve' ? 'Reserving...' : 'Processing...'
-                    : enrollmentAction === 'reserve' ? 'Reserve Seat' : 'Confirm & Pay'
+                    : enrollmentAction === 'reserve' ? 'Reserve Seat' : isAllFree ? 'Enroll for free' : 'Confirm & Pay'
                 }}
               </span>
             </button>
