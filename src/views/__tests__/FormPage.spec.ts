@@ -206,4 +206,18 @@ describe('FormPage', () => {
     expect(submit).toHaveBeenCalledWith('aFzhvB9qgT', {}, '', '', { shots: [a, b] }, undefined)
     w.unmount()
   })
+
+  it('sends a form whose number question was answered, the answer as typed', async () => {
+    get.mockResolvedValue({ ...form, collectEmail: false, onePerEmail: false, fields: [{ id: 'ph1', type: 'number', label: 'PHONE NUMBER', help: null, required: true }] })
+    submit.mockResolvedValue({ message: 'Thanks.', nextAction: null })
+    const w = await render()
+
+    await w.find('#field-ph1').setValue('08031234567')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(submit).toHaveBeenCalled()
+    expect(submit.mock.calls[0]?.[1]).toEqual({ ph1: '08031234567' })
+    expect(w.text()).toContain('Thanks.')
+  })
 })

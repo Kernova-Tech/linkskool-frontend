@@ -213,7 +213,8 @@ const line = computed(() => [
         <input
           v-else
           :id="inputId"
-          v-model="model"
+          :value="model"
+          @input="model = ($event.target as HTMLInputElement).value"
           :type="{ email: 'email', phone: 'tel', number: 'number' }[field.type as 'email'] ?? 'text'"
           :inputmode="field.type === 'phone' ? 'tel' : field.type === 'number' ? 'decimal' : undefined"
           :autocomplete="field.type === 'email' ? 'email' : field.type === 'phone' ? 'tel' : 'off'"

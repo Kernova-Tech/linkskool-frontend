@@ -178,7 +178,7 @@ const check = (field: FormField): string => {
   const value = answers[field.id];
   const empty = value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
   if (empty) return field.required ? "This is a required question." : "";
-  const text = Array.isArray(value) ? "" : value.trim();
+  const text = Array.isArray(value) ? "" : String(value).trim();
   if (field.type === "email" && !EMAIL.test(text)) return "Enter a valid email address.";
   if (field.type === "phone" && !PHONE.test(text)) return "Enter a valid phone number.";
   if (field.type === "number" && Number.isNaN(Number(text))) return "Enter a number.";
